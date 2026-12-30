@@ -19,8 +19,6 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     if: github.event.pull_request.draft == false || github.event_name == 'workflow_dispatch'
-    env:
-      DATABASE_URL: local.db
 
     strategy:
       fail-fast: false
@@ -28,19 +26,19 @@ jobs:
         include:
           - name: macOS x64
             runner: macos-latest
-            build_script: pack:mac:x64:dmg
+            target: x86_64-apple-darwin
 
           - name: macOS arm64
             runner: macos-latest
-            build_script: pack:mac:arm64:dmg
+            target: aarch64-apple-darwin
 
           - name: Windows x64
             runner: windows-2025
-            build_script: pack:win:x64
+            target: x86_64-pc-windows-msvc
 
           - name: Linux x64
-            runner: ubuntu-latest
-            build_script: pack:linux:x64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
 
     steps:
       - name: Checkout
@@ -59,10 +57,33 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # Tauri needs these to build on Linux
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libgtk-3-dev
+
       - name: Show versions
         run: |
           node -v
           pnpm -v
+          rustc -V
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -73,12 +94,23 @@ jobs:
           pnpm test
 
       - name: Build package
-        run: pnpm run ${{ matrix.build_script }}
+        run: pnpm exec tauri build --target ${{ matrix.target }}
+
+      # tauri has no config key for the dmg volume icon and it's inserted after the build
+      # the script does nothing unless it's on macOS
+      - name: Set the dmg volume icon
+        shell: bash
+        run: ./scripts/dmg-volume-icon.sh
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}-${{ github.event.pull_request.head.sha || github.sha }}
-          path: dist-electron/**/*
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/bundle/**/*.dmg
+            src-tauri/target/${{ matrix.target }}/release/bundle/**/*.exe
+            src-tauri/target/${{ matrix.target }}/release/bundle/**/*.msi
+            src-tauri/target/${{ matrix.target }}/release/bundle/**/*.AppImage
+            src-tauri/target/${{ matrix.target }}/release/bundle/**/*.deb
           if-no-files-found: error
           retention-days: 7
