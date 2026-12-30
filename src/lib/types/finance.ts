@@ -47,3 +47,13 @@ export interface FinMLPredictionResponse {
 	n_transactions: number;
 	pred?: FinMLPrediction;
 }
+
+// transaction record
+export type Transaction = {
+	id: number;
+	date: string;
+	amount: number;
+	category: string;
+	type: TxType;
+	description: string | null;
+};
