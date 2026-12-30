@@ -1,6 +1,24 @@
 <script lang="ts">
+	import { openUrl } from '@tauri-apps/plugin-opener';
+	import { hasTauri } from '$lib/utils/tauri';
 	import github from '$lib/assets/github.svg';
 	import ThemeSwitch from '$lib/components/ThemeSwitch.svelte';
+
+	const REPO_URL = 'https://github.com/KiyonoKara/My-Doryoku-Log';
+
+	async function openRepo(event: MouseEvent) {
+		if (!hasTauri) {
+			return;
+		}
+
+		event.preventDefault();
+
+		try {
+			await openUrl(REPO_URL);
+		} catch (error) {
+			console.error('Could not open the repository link.', error);
+		}
+	}
 </script>
 
 <footer class="footer">
@@ -9,11 +27,12 @@
 	</div>
 	<div class="footer__right">
 		<a
-			href="https://github.com/KiyonoKara/My-Doryoku-Log"
+			href={REPO_URL}
 			target="_blank"
 			rel="noopener noreferrer"
 			class="footer__github"
 			aria-label="View source on GitHub"
+			onclick={openRepo}
 		>
 			<img src={github} alt="" aria-hidden="true" class="footer__icon" />
 		</a>
