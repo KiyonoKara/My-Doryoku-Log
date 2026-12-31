@@ -1,0 +1,52 @@
+{
+	"$schema": "https://schema.tauri.app/config/2",
+	"productName": "My Doryoku Log",
+	"version": "1.0.0",
+	"identifier": "org.kiyo.my-doryoku-log",
+	"build": {
+		"beforeDevCommand": "pnpm run dev",
+		"devUrl": "http://localhost:5173",
+		"beforeBuildCommand": "pnpm run build",
+		"frontendDist": "../build"
+	},
+	"app": {
+		"windows": [
+			{
+				"label": "main",
+				"title": "My Doryoku Log",
+				"width": 1600,
+				"height": 1000,
+				"minWidth": 1100,
+				"minHeight": 700
+			}
+		],
+		"security": {
+			"csp": null
+		}
+	},
+	"bundle": {
+		"active": true,
+		"targets": "all",
+		"resources": {
+			"../drizzle/": "drizzle/"
+		},
+		"icon": ["icons/icon.icns", "icons/icon.ico", "icons/icon.png"],
+		"macOS": {
+			"dmg": {
+				"background": "../icons/MDL-DMG-Background-Default.png",
+				"windowSize": {
+                  "width": 660,
+                  "height": 400
+                },
+				"appPosition": {
+                  "x": 180,
+                  "y": 170
+                },
+				"applicationFolderPosition": {
+                  "x": 480,
+                  "y": 170
+                }
+			}
+		}
+	}
+}

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import type { Transaction, TimeEntry } from '$lib/server/db/schema';
+import type { Transaction } from '$lib/types/finance';
+import type { TimeEntry } from '$lib/types/time';
 import {
 	monthKey,
 	previousDay,

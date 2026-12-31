@@ -12,3 +12,7 @@ bun.lockb
 # Project
 /python-backend-legacy/
 /archive/
+
+# Cargo build output and tauri-generated schemas
+/src-tauri/target/
+/src-tauri/gen/
