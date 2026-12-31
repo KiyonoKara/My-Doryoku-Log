@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { invoke } from '@tauri-apps/api/core';
+	import { showMessage } from '$lib/stores/dialog.svelte';
+
 	export let label: string = 'Export CSV';
 	export let description: string = '';
 	export let iconPath: string = '';
@@ -6,24 +9,22 @@
 	export let ariaLabel: string = 'Export to CSV';
 	export let csvContent: string = '';
 
-	function handleExport() {
+	// show the save dialog and write the file
+	async function handleExport() {
 		if (!csvContent) {
-			alert('No data to export');
+			await showMessage('No data to export');
 			return;
 		}
 
-		// create and prompt a download
-		const blob = new Blob([csvContent], {
-			type: 'text/csv;charset=utf-8;'
-		});
-		const url = URL.createObjectURL(blob);
-		const link = document.createElement('a');
-		link.href = url;
-		link.download = filename;
-		document.body.appendChild(link);
-		link.click();
-		document.body.removeChild(link);
-		URL.revokeObjectURL(url);
+		try {
+			// use the Tauri Rust command to save the CSV file
+			await invoke('save_csv', {
+				contents:
+				csvContent, filename
+			});
+		} catch (error) {
+			await showMessage(error instanceof Error ? error.message : String(error));
+		}
 	}
 </script>
 

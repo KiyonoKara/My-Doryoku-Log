@@ -1,16 +1,15 @@
 <script lang="ts">
-	import { enhance, applyAction, deserialize } from '$app/forms';
+	import { invoke } from '@tauri-apps/api/core';
 	import { invalidateAll } from '$app/navigation';
+	import { askConfirm } from '$lib/stores/dialog.svelte';
 	import CsvExportButton from '$lib/buttons/CsvExportButton.svelte';
 	import CsvImportButton from '$lib/buttons/CsvImportButton.svelte';
-	import type { TimeEntry } from '$lib/server/db/schema';
 	import fileReport from '$lib/assets/file-report.svg';
-	import type { SubmitFunction } from '@sveltejs/kit';
 	import {
 		TIME_CATEGORIES,
 		MAX_TASK_LENGTH,
 		type TimeCategory,
-		isStartData
+		type TimeEntry
 	} from '$lib/types/time';
 	import {
 		formatDuration,
@@ -23,8 +22,11 @@
 	import FlashNotification from '$lib/other/FlashNotification.svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
-	let { data, form } = $props();
+	let { data } = $props();
 	let entries = $derived<TimeEntry[]>(data.entries ?? []);
+
+	// rust hands back rows; this is the page's own note about what just happened
+	let flash = $state<{ success: boolean; message: string } | null>(null);
 
 	let taskName = $state('');
 	let category = $state<TimeCategory>(TIME_CATEGORIES[0]);
@@ -130,16 +132,33 @@
 		);
 	}
 
-	// clear drafts after done
-	$effect(() => {
-		if (form?.success && form?.action === 'update') {
+	// save an inline edit
+	// rust backend calculates the duration from the two dates
+	async function handleUpdate(e: SubmitEvent, entry: TimeEntry) {
+		e.preventDefault();
+
+		const draft = drafts.get(entry.id);
+		if (!draft) {
+			return;
+		}
+
+		try {
+			await invoke('update_time_entry', {
+				id: entry.id,
+				task: draft.task,
+				category: draft.category,
+				startDate: draft.start_date,
+				endDate: draft.end_date,
+				durationMs: draft.duration_ms
+			});
 			drafts.clear();
+			flash = { success: true, message: 'Entry updated' };
+		} catch (err) {
+			flash = { success: false, message: String(err) };
 		}
-		if (form?.success && (form?.action === 'bulkDelete' || form?.deleted)) {
-			selectedIds.clear();
-			bulkMode = false;
-		}
-	});
+
+		await invalidateAll();
+	}
 
 	// bulk mode for selecting multiple time entries
 	function toggleBulkMode() {
@@ -185,17 +204,16 @@
 
 	// confirmation and deletion of time entry
 	async function handleDelete(id: number, msg: string) {
-		if (!confirm(msg)) {
+		if (!(await askConfirm(msg, { confirmLabel: 'Delete', danger: true }))) {
 			return;
 		}
-		const body = new FormData();
-		body.set('id', String(id));
-		const response = await fetch('?/delete', {
-			method: 'POST',
-			body
-		});
-		const result = deserialize(await response.text());
-		await applyAction(result);
+		try {
+			await invoke('delete_time_entry', { id });
+			flash = { success: true, message: 'Entry deleted' };
+		} catch (err) {
+			// rust refuses a running entry, and that refusal is worth showing
+			flash = { success: false, message: String(err) };
+		}
 		await invalidateAll();
 	}
 
@@ -207,22 +225,17 @@
 			return;
 		}
 
-		if (!confirm(msg)) {
+		if (!(await askConfirm(msg, { confirmLabel: 'Delete', danger: true }))) {
 			return;
 		}
-		const body = new FormData();
-		for (const id of selectedIds) {
-			body.append('ids', String(id));
+		try {
+			const removed = await invoke<number>('bulk_delete_time_entries', { ids: deletableIds });
+			selectedIds.clear();
+			bulkMode = false;
+			flash = { success: true, message: `${removed} entries deleted` };
+		} catch (err) {
+			flash = { success: false, message: String(err) };
 		}
-		const response = await fetch('?/bulkDelete', {
-			method: 'POST',
-			body
-		});
-		selectedIds.clear();
-		bulkMode = false;
-
-		const result = deserialize(await response.text());
-		await applyAction(result);
 		await invalidateAll();
 	}
 
@@ -284,24 +297,22 @@
 
 	let entriesCsv = $derived(buildEntriesCsv(filtered));
 
-	// enhanced start function
-	const enhanceStart: SubmitFunction = () => {
+	// open a running entry and get the id and start time from the rust backend
+	async function handleStart(e: SubmitEvent) {
+		e.preventDefault();
+		if (startBusy) {
+			return;
+		}
 		startBusy = true;
-		return async ({ result }) => {
-			startBusy = false;
 
-			if (result.type !== 'success') {
-				return;
-			}
+		try {
+			const started = await invoke<{ id: number; start_date: string }>('start_timer', {
+				task: taskName.trim(),
+				category
+			});
 
-			const data = result.data;
-			if (!isStartData(data)) {
-				console.error('Start missing id/start_date.', data);
-				return;
-			}
-
-			runningId = data.id;
-			const ms = Date.parse(data.start_date);
+			runningId = started.id;
+			const ms = Date.parse(started.start_date);
 			runningStartMs = Number.isFinite(ms) ? ms : Date.now();
 
 			// reset paused state
@@ -311,23 +322,30 @@
 
 			isRunning = true;
 			nowMs = Date.now();
+		} catch (err) {
+			flash = { success: false, message: String(err) };
+		} finally {
+			startBusy = false;
+		}
 
-			// refresh entries from the load without reloading the entire page
-			await invalidateAll();
-		};
-	};
+		// refresh entries from the load without reloading the entire page
+		await invalidateAll();
+	}
 
-	// enhanced stop function
-	const enhanceStop: SubmitFunction = () => {
+	// close the running entry, handing rust the elapsed time the ui has already counted
+	async function handleStop(e: SubmitEvent) {
+		e.preventDefault();
+		if (stopBusy) {
+			return;
+		}
 		stopBusy = true;
 
-		return async ({ result }) => {
-			stopBusy = false;
-
-			if (result.type !== 'success') {
-				await applyAction(result);
-				return;
-			}
+		try {
+			await invoke('stop_timer', {
+				id: runningId ?? dbRunningEntry?.id ?? 0,
+				// this is what keeps a paused run's duration instead of recomputing it
+				durationMs: elapsedMs
+			});
 
 			// reset timer state
 			isRunning = false;
@@ -340,12 +358,15 @@
 			accumulatedMs = 0;
 			segmentStartMs = null;
 
-			// write result data so the form prop triggers
-			await applyAction(result);
-			// refresh entries without reloading like the previous function
-			await invalidateAll();
-		};
-	};
+			flash = { success: true, message: 'Timer stopped and entry saved' };
+		} catch (err) {
+			flash = { success: false, message: String(err) };
+		} finally {
+			stopBusy = false;
+		}
+
+		await invalidateAll();
+	}
 
 	$effect(() => {
 		const shouldTick = (isRunning || !!dbRunningEntry) && !isPaused;
@@ -371,8 +392,8 @@
 <section class="section-grid-layout">
 	<!-- flash notifications from user actions -->
 	<FlashNotification
-		flashType={form?.success ? 'success' : 'error'}
-		message={form?.message ?? null}
+		flashType={flash?.success ? 'success' : 'error'}
+		message={flash?.message ?? null}
 		durationMs={5000}
 	/>
 	<!--timer form panel -->
@@ -425,17 +446,13 @@
 							{isPaused ? 'Resume' : 'Pause'}
 						</button>
 						<!-- stop -->
-						<form method="POST" action="?/stop" use:enhance={enhanceStop}>
-							<input type="hidden" name="id" value={runningId ?? dbRunningEntry?.id ?? ''} />
-							<input type="hidden" name="duration_ms" value={elapsedMs} />
+						<form onsubmit={handleStop}>
 							<button type="submit" class="timer-btn timer-stop" disabled={stopBusy}>
 								{stopBusy ? 'Stopping…' : 'Stop'}
 							</button>
 						</form>
 					{:else}
-						<form method="POST" action="?/start" use:enhance={enhanceStart}>
-							<input type="hidden" name="task" value={taskName.trim()} />
-							<input type="hidden" name="category" value={category} />
+						<form onsubmit={handleStart}>
 							<button
 								type="submit"
 								class="timer-btn timer-start"
@@ -542,17 +559,9 @@
 									class:history-item--selected={selectedIds.has(entry.id)}
 									class:history-item--editing={isEditing}
 								>
-									<form method="POST" action="?/update" use:enhance>
-										<input type="hidden" name="id" value={entry.id} />
-
+									<form onsubmit={(e) => handleUpdate(e, entry)}>
 										{#if isEditing}
-											<!-- draft values -->
-											<input type="hidden" name="task" value={draft.task} />
-											<input type="hidden" name="category" value={draft.category} />
-											<input type="hidden" name="start_date" value={draft.start_date} />
-											<input type="hidden" name="end_date" value={draft.end_date ?? ''} />
-											<input type="hidden" name="duration_ms" value={draft.duration_ms ?? 0} />
-
+											<!-- the draft lives in state now, so saving reads it directly -->
 											<div class="history-item__edit-mode-expanded">
 												<!-- task name edit field -->
 												<div class="edit-field-row">
@@ -771,7 +780,7 @@
 					filename={`time-entries-${new Date().toISOString().slice(0, 10)}.csv`}
 				/>
 			{/if}
-			<CsvImportButton formAction="?/importCsv" />
+			<CsvImportButton command="import_time_entries_csv" />
 		</div>
 	</div>
 </section>

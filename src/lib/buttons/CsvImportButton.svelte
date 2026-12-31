@@ -1,18 +1,20 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
-	import { applyAction, deserialize } from '$app/forms';
+	import { invoke } from '@tauri-apps/api/core';
 	import filePlus from '$lib/assets/file-plus.svg';
 
 	type ImportMode = 'append' | 'replace';
 	let {
-		formAction
+		command
 	}: {
-		formAction: string;
+		command: string;
 	} = $props();
 
 	let busy = $state(false);
 	let modeValue = $state<ImportMode>('append');
 	let inputKey = $state(0);
+	// the button reports its own result since a page on Rust has no form prop
+	let result = $state<{ ok: boolean; message: string } | null>(null);
 
 	async function handleFileChange(e: Event) {
 		const input = e.currentTarget as HTMLInputElement;
@@ -24,31 +26,35 @@
 		busy = true;
 
 		try {
-			const fd = new FormData();
-			fd.set('mode', modeValue);
-			fd.set('file', file);
+			// Rust backend parses and validates the rows by text
+			const text = await file.text();
+			const count = await invoke<number>(command, { text, mode: modeValue });
 
-			const response = await fetch(formAction, {
-				method: 'POST',
-				body: fd
-			});
-
-			// apply data for notifs
-			const result = deserialize(await response.text());
-			await applyAction(result);
+			result = {
+				ok: true,
+				message:
+					modeValue === 'replace'
+						? `Replaced all entries with ${count} rows`
+						: `Imported ${count} rows successfully`
+			};
 
 			// refresh after import
 			await invalidateAll();
+		} catch (error) {
+			result = {
+				ok: false,
+				message: error instanceof Error ? error.message : String(error)
+			};
 		} finally {
 			busy = false;
-			// reset file input so same file can be re-selected
+			// reset file input so the same file can be re-selected
 			inputKey++;
 		}
 	}
 
 	function promptFile(mode: ImportMode) {
 		modeValue = mode;
-		// trigger click on the next tick after mode is set
+		// trigger click on the next tick after the mode is set
 		setTimeout(() => {
 			document.getElementById('csv-import-file-input')?.click();
 		}, 0);
@@ -93,6 +99,11 @@
 					>
 				{/if}
 			</p>
+			{#if result}
+				<p class="csv-import-btn__result" class:csv-import-btn__result--error={!result.ok}>
+					{result.message}
+				</p>
+			{/if}
 		</div>
 	</div>
 </div>
@@ -142,5 +153,14 @@
 	.csv-import-btn__opt:disabled {
 		opacity: 0.45;
 		cursor: not-allowed;
+	}
+	.csv-import-btn__result {
+		margin: 0.2rem 0 0;
+		font-size: 0.7rem;
+		line-height: 1.35;
+		color: var(--color-save-text);
+	}
+	.csv-import-btn__result--error {
+		color: var(--color-delete-text);
 	}
 </style>
