@@ -1,0 +1,22 @@
+name: Warm the Linux build cache
+
+# warm up the cache so builds run faster
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  warm:
+    name: Seed the apt cache
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Linux dependencies
+        uses: ./.github/actions/install-linux-deps

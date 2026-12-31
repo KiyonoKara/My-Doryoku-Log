@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { enhance, applyAction, deserialize } from '$app/forms';
+	import { invoke } from '@tauri-apps/api/core';
 	import { invalidateAll } from '$app/navigation';
-	import { type Transaction } from '$lib/server/db/schema';
+	import { askConfirm } from '$lib/stores/dialog.svelte';
+	import { type Transaction } from '$lib/types/finance';
 	import SubmitButton from '$lib/buttons/SubmitButton.svelte';
 	import CsvExportButton from '$lib/buttons/CsvExportButton.svelte';
 	import CsvImportButton from '$lib/buttons/CsvImportButton.svelte';
@@ -24,8 +25,11 @@
 	import { currencyStore } from '$lib/stores/currency.svelte';
 	import CurrencySwitch from '$lib/components/CurrencySwitch.svelte';
 
-	let { data, form } = $props();
+	let { data } = $props();
 	let transactions = $derived<Transaction[]>(data.transactions ?? []);
+
+	// rust hands back rows; this is the page's own note about what just happened
+	let flash = $state<{ success: boolean; message: string } | null>(null);
 
 	let type = $state<TxType>('expense');
 	let date = $state('');
@@ -110,16 +114,6 @@
 		drafts.set(id, { ...d, category: cat });
 	}
 
-	$effect(() => {
-		if (form?.success && form?.action === 'update') {
-			drafts.clear();
-		}
-		if (form?.success && (form?.action === 'bulkDelete' || form?.deleted)) {
-			selectedIds.clear();
-			bulkMode = false;
-		}
-	});
-
 	// bulk mode for selecting multiple transactions
 	function toggleBulkMode() {
 		bulkMode = !bulkMode;
@@ -149,39 +143,75 @@
 
 	// confirmation and deletion of transaction
 	async function handleDelete(id: number, msg: string) {
-		if (!confirm(msg)) {
+		if (!(await askConfirm(msg, { confirmLabel: 'Delete', danger: true }))) {
 			return;
 		}
-		const body = new FormData();
-		body.set('id', String(id));
-		const response = await fetch('?/delete', {
-			method: 'POST',
-			body
-		});
-		const result = deserialize(await response.text());
-		await applyAction(result);
+		await invoke('delete_transaction', { id });
+		flash = { success: true, message: 'Entry deleted' };
 		await invalidateAll();
 	}
 
 	// confirmation and deletion of more than one transaction
 	async function handleBulkDelete(msg: string) {
-		if (!confirm(msg)) {
+		if (!(await askConfirm(msg, { confirmLabel: 'Delete', danger: true }))) {
 			return;
 		}
 
-		const body = new FormData();
-		for (const id of selectedIds) {
-			body.append('ids', String(id));
-		}
-		const response = await fetch('?/bulkDelete', {
-			method: 'POST',
-			body
-		});
+		const ids = [...selectedIds];
+		const removed = await invoke<number>('bulk_delete_transactions', { ids });
+
 		selectedIds.clear();
 		bulkMode = false;
 
-		const result = deserialize(await response.text());
-		await applyAction(result);
+		flash = { success: true, message: `${removed} entries deleted` };
+		await invalidateAll();
+	}
+
+	// save the new-transaction form
+	// rust backend writes to the db
+	async function handleSubmit(e: SubmitEvent) {
+		e.preventDefault();
+
+		const fd = new FormData(e.currentTarget as HTMLFormElement);
+		const amount = Number(fd.get('amount'));
+
+		if (!Number.isFinite(amount)) {
+			flash = { success: false, message: 'Amount must be a number' };
+			return;
+		}
+
+		await invoke('create_transaction', {
+			date: fd.get('date'),
+			amount,
+			category: fd.get('category'),
+			type: fd.get('type'),
+			description: (fd.get('description') as string) || null
+		});
+
+		flash = { success: true, message: 'Entry saved' };
+		await invalidateAll();
+	}
+
+	// save an inline edit when the draft has the edited values
+	async function handleUpdate(e: SubmitEvent, tx: Transaction) {
+		e.preventDefault();
+
+		const draft = drafts.get(tx.id);
+		if (!draft) {
+			return;
+		}
+
+		await invoke('update_transaction', {
+			id: tx.id,
+			date: draft.date,
+			amount: draft.amount,
+			category: draft.category,
+			type: draft.type,
+			description: draft.description || null
+		});
+
+		drafts.clear();
+		flash = { success: true, message: 'Entry updated' };
 		await invalidateAll();
 	}
 
@@ -279,8 +309,8 @@
 
 <section class="section-grid-layout">
 	<FlashNotification
-		flashType={form?.success ? 'success' : 'error'}
-		message={form?.message ?? null}
+		flashType={flash?.success ? 'success' : 'error'}
+		message={flash?.message ?? null}
 		durationMs={5000}
 	/>
 
@@ -290,7 +320,7 @@
 			<CurrencySwitch />
 		</div>
 
-		<form method="POST" action="?/submit" class="panel--entry-form" use:enhance>
+		<form class="panel--entry-form" onsubmit={handleSubmit}>
 			<div class="field-row">
 				<div class="field-label">Type</div>
 				<div class="type-toggle" use:dynamicToggleSlider data-state={type}>
@@ -461,14 +491,13 @@
 									class:history-item--editing={isEditing}
 								>
 									<form
-										method="POST"
-										action="?/update"
-										use:enhance
 										onsubmit={(e) => {
 											if (!draft?.category) {
 												e.preventDefault();
 												startEdit(tx);
+												return;
 											}
+											handleUpdate(e, tx);
 										}}
 									>
 										<input type="hidden" name="id" value={tx.id} />
@@ -687,7 +716,7 @@
 					filename={`transactions-${new Date().toISOString().slice(0, 10)}.csv`}
 				/>
 			{/if}
-			<CsvImportButton formAction="?/importCsv" />
+			<CsvImportButton command="import_transactions_csv" />
 		</div>
 	</div>
 

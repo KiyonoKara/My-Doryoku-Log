@@ -1,7 +1,7 @@
 {
 	"name": "my-doryoku-log",
 	"private": true,
-	"version": "0.1.0",
+	"version": "1.0.0",
 	"author": "KiyonoKara",
 	"type": "module",
 	"packageManager": "pnpm@11.1.2",

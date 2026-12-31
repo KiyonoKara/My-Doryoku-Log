@@ -4,8 +4,8 @@
 	import stopwatch from '$lib/assets/stopwatch.svg';
 	import SectionButton from '$lib/buttons/SectionButton.svelte';
 	import StatCard from '$lib/other/StatCard.svelte';
-	import type { Transaction, TimeEntry } from '$lib/server/db/schema';
-	import { MONTH_NAMES } from '$lib/types/time';
+	import type { Transaction } from '$lib/types/finance';
+	import { MONTH_NAMES, type TimeEntry } from '$lib/types/time';
 	import { currencyStore } from '$lib/stores/currency.svelte';
 	import { daysBetween, formatDateLabel, formatDuration, formatTime, toYmd } from '$lib/utils/util';
 	import {
@@ -42,8 +42,6 @@
 	let streak = $derived(currentStreak(tracked, today));
 	let active = $derived(runningEntry(entries));
 
-	let isEmpty = $derived(transactions.length === 0 && entries.length === 0);
-
 	// money and time are two separate records, so the panels never share a list
 	// an empty array on the other side reuses the same tested merge for one domain only
 	let recentTransactions = $derived(recentActivity(transactions, [], 4));
@@ -75,7 +73,7 @@
 				: `${daySummary.sessions} sessions`
 	);
 
-	// the stat row answers for this month, the meta line answers for the whole record
+	// the stat row shows this month and the meta-line shows the record
 	let financeMeta = $derived(
 		transactions.length === 0
 			? 'No transactions yet'
@@ -124,199 +122,190 @@
 </script>
 
 <section class="dashboard">
-	{#if isEmpty}
-		<article class="panel dashboard__start">
-			<h2 class="panel-title">Start your log</h2>
-			<p class="dashboard__start-text">
-				Nothing yet...
-			</p>
-		</article>
-	{:else}
-		<div class="dashboard__grid">
-			<!-- money -->
-			<article class="panel dashboard__panel">
-				<header class="dashboard__panel-header">
-					<h2 class="panel-title">{monthLabel}</h2>
-					<span class="dashboard__panel-chip">Finance</span>
-				</header>
+	<div class="dashboard__grid">
+		<!-- money -->
+		<article class="panel dashboard__panel">
+			<header class="dashboard__panel-header">
+				<h2 class="panel-title">{monthLabel}</h2>
+				<span class="dashboard__panel-chip">Finance</span>
+			</header>
 
-				<div class="stat-row">
-					<StatCard
-						eyebrow="Money in"
-						value={currencyStore.format(monthSummary.income)}
-						label="Income"
-						tone="positive"
-					/>
-
-					<StatCard
-						eyebrow="Money out"
-						value={currencyStore.format(monthSummary.expense)}
-						label="Expenses"
-						tone="negative"
-					/>
-
-					<StatCard
-						eyebrow="Balance"
-						value={currencyStore.format(monthSummary.net)}
-						label="Net this month"
-						tone={netTone}
-						detail={monthSummary.count === 1
-							? '1 entry this month'
-							: `${monthSummary.count} entries this month`}
-					/>
-				</div>
-
-				<p class="dashboard__meta">{financeMeta}</p>
-
-				<SectionButton
-					label="Log a transaction"
-					description="Record money in or out"
-					iconPath={fileReport}
-					href="/finance"
+			<div class="stat-row">
+				<StatCard
+					eyebrow="Money in"
+					value={currencyStore.format(monthSummary.income)}
+					label="Income"
+					tone="positive"
 				/>
 
-				<div class="history-scroll">
-					{#if recentTransactions.length === 0}
-						<p class="empty-state">No transactions yet</p>
-					{:else}
-						<ul class="history-list">
-							{#each recentTransactions as item (activityKey(item))}
-								{#if item.kind === 'transaction'}
-									<li class="history-item">
-										<div class="history-item__row">
-											<div class="history-item__main">
-												<div class="history-item__main-top">
-													<span
-														class="history-item__type history-item__type--{item.transaction.type}"
-													>
-														{item.transaction.type}
-													</span>
-													<span class="history-item__category">
-														{item.transaction.category}
-													</span>
-												</div>
+				<StatCard
+					eyebrow="Money out"
+					value={currencyStore.format(monthSummary.expense)}
+					label="Expenses"
+					tone="negative"
+				/>
 
-												{#if item.transaction.description}
-													<span class="history-item__description">
-														{item.transaction.description}
-													</span>
-												{/if}
+				<StatCard
+					eyebrow="Balance"
+					value={currencyStore.format(monthSummary.net)}
+					label="Net this month"
+					tone={netTone}
+					detail={monthSummary.count === 1
+						? '1 entry this month'
+						: `${monthSummary.count} entries this month`}
+				/>
+			</div>
+
+			<p class="dashboard__meta">{financeMeta}</p>
+
+			<SectionButton
+				label="Log a transaction"
+				description="Record money in or out"
+				iconPath={fileReport}
+				href="/finance"
+			/>
+
+			<div class="history-scroll">
+				{#if recentTransactions.length === 0}
+					<p class="empty-state">No transactions yet</p>
+				{:else}
+					<ul class="history-list">
+						{#each recentTransactions as item (activityKey(item))}
+							{#if item.kind === 'transaction'}
+								<li class="history-item">
+									<div class="history-item__row">
+										<div class="history-item__main">
+											<div class="history-item__main-top">
+												<span
+													class="history-item__type history-item__type--{item.transaction.type}"
+												>
+													{item.transaction.type}
+												</span>
+												<span class="history-item__category">
+													{item.transaction.category}
+												</span>
 											</div>
 
-											<div class="history-item__meta">
-												<span class="history-item__amount">
-													{item.transaction.type === 'expense' ? '-' : '+'}{currencyStore.format(
-														item.transaction.amount
-													)}
+											{#if item.transaction.description}
+												<span class="history-item__description">
+													{item.transaction.description}
 												</span>
-												<span class="history-item__date-label">
-													{formatDateLabel(item.transaction.date)}
-												</span>
-											</div>
+											{/if}
 										</div>
-									</li>
-								{/if}
-							{/each}
-						</ul>
-					{/if}
-				</div>
-			</article>
 
-			<!-- time -->
-			<article class="panel dashboard__panel">
-				<header class="dashboard__panel-header">
-					<h2 class="panel-title">Today</h2>
-					<span class="dashboard__panel-chip">Time</span>
-				</header>
-
-				{#if active}
-					<article class="running-card">
-						<div class="running-card__main">
-							<p class="running-card__eyebrow">Running now</p>
-							<p class="running-card__task">{active.task}</p>
-							<p class="running-card__meta">
-								{active.category} · started {formatTime(active.start_date)}
-							</p>
-						</div>
-
-						<div class="running-card__elapsed">
-							<p class="running-card__timer">{formatDuration(elapsedMs)}</p>
-							<p class="running-card__timer-label">elapsed since start</p>
-						</div>
-
-						<a class="running-card__link" href={resolve('/time')}>Pause or stop</a>
-					</article>
+										<div class="history-item__meta">
+											<span class="history-item__amount">
+												{item.transaction.type === 'expense' ? '-' : '+'}{currencyStore.format(
+													item.transaction.amount
+												)}
+											</span>
+											<span class="history-item__date-label">
+												{formatDateLabel(item.transaction.date)}
+											</span>
+										</div>
+									</div>
+								</li>
+							{/if}
+						{/each}
+					</ul>
 				{/if}
+			</div>
+		</article>
 
-				<div class="stat-row">
-					<StatCard
-						eyebrow="Time"
-						value={formatDuration(daySummary.totalMs)}
-						label="Tracked today"
-						detail={todayDetail}
-					/>
+		<!-- time -->
+		<article class="panel dashboard__panel">
+			<header class="dashboard__panel-header">
+				<h2 class="panel-title">Today</h2>
+				<span class="dashboard__panel-chip">Time</span>
+			</header>
 
-					{#if streak > 0}
-						<StatCard
-							eyebrow="Streak"
-							value={streak === 1 ? '1 day' : `${streak} days`}
-							label="Current streak"
-							detail="Consecutive days with tracked time"
-						/>
-					{:else}
-						<!-- a zero streak is a judgement, the gap since the last session is information -->
-						<StatCard
-							eyebrow="Last tracked"
-							value={lastSession ? ago(lastSession, today) : '—'}
-							label="Since your last session"
-							detail={lastSession ? formatDateLabel(lastSession) : 'No sessions yet'}
-						/>
-					{/if}
-				</div>
+			{#if active}
+				<article class="running-card">
+					<div class="running-card__main">
+						<p class="running-card__eyebrow">Running now</p>
+						<p class="running-card__task">{active.task}</p>
+						<p class="running-card__meta">
+							{active.category} · started {formatTime(active.start_date)}
+						</p>
+					</div>
 
-				<p class="dashboard__meta">{timeMeta}</p>
+					<div class="running-card__elapsed">
+						<p class="running-card__timer">{formatDuration(elapsedMs)}</p>
+						<p class="running-card__timer-label">elapsed since start</p>
+					</div>
 
-				<SectionButton
-					label="Start tracking"
-					description="Run the timer on a task"
-					iconPath={stopwatch}
-					href="/time"
+					<a class="running-card__link" href={resolve('/time')}>Pause or stop</a>
+				</article>
+			{/if}
+
+			<div class="stat-row">
+				<StatCard
+					eyebrow="Time"
+					value={formatDuration(daySummary.totalMs)}
+					label="Tracked today"
+					detail={todayDetail}
 				/>
 
-				<div class="history-scroll">
-					{#if recentSessions.length === 0}
-						<p class="empty-state">No finished sessions yet</p>
-					{:else}
-						<ul class="history-list">
-							{#each recentSessions as item (activityKey(item))}
-								{#if item.kind === 'time'}
-									<li class="history-item">
-										<div class="history-item__row">
-											<div class="history-item__main">
-												<div class="history-item__main-top">
-													<span class="history-item__type">{item.entry.category}</span>
-													<span class="history-item__category">{item.entry.task}</span>
-												</div>
-											</div>
+				{#if streak > 0}
+					<StatCard
+						eyebrow="Streak"
+						value={streak === 1 ? '1 day' : `${streak} days`}
+						label="Current streak"
+						detail="Consecutive days with tracked time"
+					/>
+				{:else}
+					<!-- a zero streak is a judgement, the gap since the last session is information -->
+					<StatCard
+						eyebrow="Last tracked"
+						value={lastSession ? ago(lastSession, today) : '—'}
+						label="Since your last session"
+						detail={lastSession ? formatDateLabel(lastSession) : 'No sessions yet'}
+					/>
+				{/if}
+			</div>
 
-											<div class="history-item__meta">
-												<span class="history-item__duration">
-													{formatDuration(item.entry.duration_ms)}
-												</span>
-												<span class="history-item__date-label">
-													{formatDateLabel(entryDay(item.entry))}
-												</span>
+			<p class="dashboard__meta">{timeMeta}</p>
+
+			<SectionButton
+				label="Start tracking"
+				description="Run the timer on a task"
+				iconPath={stopwatch}
+				href="/time"
+			/>
+
+			<div class="history-scroll">
+				{#if recentSessions.length === 0}
+					<p class="empty-state">No finished sessions yet</p>
+				{:else}
+					<ul class="history-list">
+						{#each recentSessions as item (activityKey(item))}
+							{#if item.kind === 'time'}
+								<li class="history-item">
+									<div class="history-item__row">
+										<div class="history-item__main">
+											<div class="history-item__main-top">
+												<span class="history-item__type">{item.entry.category}</span>
+												<span class="history-item__category">{item.entry.task}</span>
 											</div>
 										</div>
-									</li>
-								{/if}
-							{/each}
-						</ul>
-					{/if}
-				</div>
-			</article>
-		</div>
-	{/if}
+
+										<div class="history-item__meta">
+											<span class="history-item__duration">
+												{formatDuration(item.entry.duration_ms)}
+											</span>
+											<span class="history-item__date-label">
+												{formatDateLabel(entryDay(item.entry))}
+											</span>
+										</div>
+									</div>
+								</li>
+							{/if}
+						{/each}
+					</ul>
+				{/if}
+			</div>
+		</article>
+	</div>
 </section>
 
 <style>
@@ -359,17 +348,6 @@
 		margin: 0;
 		font-size: 0.78rem;
 		color: var(--text-muted);
-	}
-
-	.dashboard__start {
-		gap: 0.4rem;
-	}
-
-	.dashboard__start-text {
-		margin: 0;
-		font-size: 0.9rem;
-		line-height: 1.5;
-		color: var(--text-secondary);
 	}
 
 	.stat-row {
