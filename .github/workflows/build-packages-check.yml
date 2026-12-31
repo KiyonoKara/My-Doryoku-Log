@@ -96,11 +96,11 @@ jobs:
       - name: Build package
         run: pnpm exec tauri build --target ${{ matrix.target }}
 
-      # tauri has no config key for the dmg volume icon and it's inserted after the build
+      # tauri has no config key for the dmg volume icon, and it's inserted after the build
       # the script does nothing unless it's on macOS
       - name: Set the dmg volume icon
         shell: bash
-        run: ./scripts/dmg-volume-icon.sh
+        run: bash scripts/dmg-volume-icon.sh
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v7
