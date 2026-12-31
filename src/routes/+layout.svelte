@@ -5,6 +5,7 @@
 	import Header from '$lib/layout/Header.svelte';
 	import Footer from '$lib/layout/Footer.svelte';
 	import BackButton from '$lib/buttons/BackButton.svelte';
+	import ConfirmDialog from '$lib/other/ConfirmDialog.svelte';
 	import { page } from '$app/state';
 	import { themeStore } from '$lib/stores/theme.svelte';
 	import { currencyStore } from '$lib/stores/currency.svelte';
@@ -39,3 +40,5 @@
 
 	<Footer />
 </div>
+
+<ConfirmDialog />
